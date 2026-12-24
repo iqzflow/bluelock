@@ -171,7 +171,7 @@ export class UIController {
       const pPort = document.getElementById('hud-portrait');
       if (pName) pName.textContent = ctrl.spec.name;
       if (pNum) pNum.textContent = `#${ctrl.spec.num}`;
-      if (pPort && ctrl.spec.cutin) pPort.src = ctrl.spec.cutin;
+      if (pPort) pPort.src = ctrl.spec.cutin || game.selectedStriker.cutin;
 
       const stam = document.getElementById('stamina-bar-fill');
       if (stam) stam.style.width = `${ctrl.stamina}%`;

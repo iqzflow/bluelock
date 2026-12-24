@@ -332,112 +332,225 @@ export function createAnimeCharacter(config, team, isGK = false) {
   auraEyeGlow.position.set(0, 2.1, 0.55);
   root.add(auraEyeGlow);
 
+  // Cleat Charge Ring around right shooting boot (lights up while holding SHOT / Space!)
+  const cleatGlow = new THREE.Mesh(
+    new THREE.RingGeometry(0.16, 0.34, 16),
+    new THREE.MeshBasicMaterial({
+      color: jerseyTrim,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  cleatGlow.position.set(0, -0.45, 0.14);
+  legR.knee.add(cleatGlow);
+
   return {
     root, bodyPivot, hips, headPivot, hair, armL, armR, legL, legR,
-    activeRing, targetRing, arrow, auraCone, auraMat, auraEyeGlow, eyeGlowMat, eyes,
+    activeRing, targetRing, arrow, auraCone, auraMat, auraEyeGlow, eyeGlowMat, eyes, cleatGlow,
     accentHex: jerseyTrim,
     animPhase: Math.random() * 6,
     kickTimer: 0, tackleTimer: 0, diveTimer: 0, diveDir: 1, celebrateTimer: 0,
+    lastYaw: 0,
+    leanSmooth: 0,
   };
 }
+
+const damp = (curr, target, rate, dt) => curr + (target - curr) * (1 - Math.exp(-rate * dt));
 
 export function animateCharacter(rig, state, dt, time) {
   const speed = state.speed ?? 0;
   const sprinting = state.sprinting ?? false;
   const egoActive = state.egoActive ?? false;
+  const chargePower = state.chargePower ?? 0;
+  const hideHead = state.hideHead ?? false;
+  const turnBank = state.turnBank ?? 0;
 
-  rig.hips.rotation.x *= 0.85;
-  rig.hips.rotation.z *= 0.85;
-  rig.hips.position.y += (1.08 - rig.hips.position.y) * Math.min(1, dt * 12);
+  // Hide own head/hair seamlessly in FPP mode (zero camera clipping!)
+  rig.headPivot.visible = !hideHead;
+  rig.arrow.visible = Boolean(state.isControlled && !hideHead);
+
+  // Smooth target pose values
+  let tHipY = 1.07;
+  let tHipX = 0;
+  let tHipYRot = 0;
+  let tHipZ = 0;
+  let tArmLX = 0.08, tArmLZ = 0.22;
+  let tArmRX = -0.08, tArmRZ = -0.22;
+  let tLegLX = 0.06, tKneeLX = 0.16;
+  let tLegRX = -0.06, tKneeRX = 0.16;
+  let tHeadX = 0;
+  let blendRate = 14;
 
   if (rig.diveTimer > 0) {
     rig.diveTimer = Math.max(0, rig.diveTimer - dt);
-    rig.hips.position.y = 0.72;
-    rig.hips.rotation.z = rig.diveDir * 1.15;
-    rig.armL.rotation.z = 2.4;
-    rig.armR.rotation.z = -2.4;
-    rig.armL.rotation.x = -0.3;
-    rig.armR.rotation.x = -0.3;
-    rig.legL.hip.rotation.x = 0.3;
-    rig.legR.hip.rotation.x = -0.2;
+    tHipY = 0.72;
+    tHipZ = rig.diveDir * 1.18;
+    tHipX = 0.1;
+    tArmLX = -0.35; tArmLZ = 2.45;
+    tArmRX = -0.35; tArmRZ = -2.45;
+    tLegLX = 0.35; tKneeLX = 0.2;
+    tLegRX = -0.22; tKneeRX = 0.4;
+    blendRate = 18;
   } else if (rig.tackleTimer > 0) {
     rig.tackleTimer = Math.max(0, rig.tackleTimer - dt);
-    rig.hips.position.y = 0.45;
-    rig.hips.rotation.x = -0.95;
-    rig.legR.hip.rotation.x = -1.2;
-    rig.legR.knee.rotation.x = 0.08;
-    rig.legL.hip.rotation.x = 0.55;
-    rig.legL.knee.rotation.x = 1.15;
-    rig.armL.rotation.x = 0.6;
-    rig.armR.rotation.x = -0.5;
+    tHipY = 0.46;
+    tHipX = -0.96;
+    tLegRX = -1.25; tKneeRX = 0.08;
+    tLegLX = 0.52; tKneeLX = 1.22;
+    tArmLX = 0.65; tArmLZ = 0.55;
+    tArmRX = -0.5; tArmRZ = -0.45;
+    blendRate = 20;
   } else if (rig.kickTimer > 0) {
     rig.kickTimer = Math.max(0, rig.kickTimer - dt);
-    const p = 1 - rig.kickTimer / 0.34;
-    const swing = p < 0.35 ? -0.95 * (p / 0.35) : -0.95 + 2.35 * ((p - 0.35) / 0.65);
-    rig.hips.rotation.x = p > 0.3 ? 0.3 : -0.15;
-    rig.legR.hip.rotation.x = -swing;
-    rig.legR.knee.rotation.x = Math.max(0, 0.9 - p * 1.1);
-    rig.legL.hip.rotation.x = 0.35;
-    rig.legL.knee.rotation.x = 0.25;
-    rig.armL.rotation.x = -0.8;
-    rig.armR.rotation.x = 0.65;
+    const p = 1 - rig.kickTimer / 0.4; // smoother 0.4s kinetic chain!
+    if (p < 0.28) {
+      // Phase 1: Explosive Wind-up
+      const e = p / 0.28;
+      tHipY = 1.04 - 0.06 * e;
+      tHipX = -0.22 * e;
+      tHipYRot = -0.46 * e;
+      tLegRX = 1.15 * e;
+      tKneeRX = 1.35 * e;
+      tLegLX = -0.25 * e;
+      tKneeLX = 0.32 * e;
+      tArmLX = -0.95 * e;
+      tArmLZ = 0.85 * e;
+      tArmRX = 0.55 * e;
+    } else if (p < 0.58) {
+      // Phase 2: Whip Snap Contact!
+      const e = (p - 0.28) / 0.3;
+      const whip = 1 - Math.pow(1 - e, 3);
+      tHipY = 1.02 + 0.14 * whip;
+      tHipX = -0.22 + 0.52 * whip;
+      tHipYRot = -0.46 + 1.05 * whip;
+      tLegRX = 1.15 - 2.65 * whip;
+      tKneeRX = 1.35 - 1.28 * whip;
+      tLegLX = 0.4 * whip;
+      tKneeLX = 0.28;
+      tArmLX = -0.95 + 1.75 * whip;
+      tArmLZ = 0.65;
+      tArmRX = 0.55 - 1.45 * whip;
+    } else {
+      // Phase 3: Smooth Athletic Follow-through & Landing
+      const e = (p - 0.58) / 0.42;
+      tHipY = 1.16 - 0.09 * e;
+      tHipX = 0.3 * (1 - e);
+      tHipYRot = 0.59 * (1 - e);
+      tLegRX = -1.5 * (1 - e);
+      tKneeRX = 0.12 + 0.25 * e;
+      tLegLX = 0.4 * (1 - e);
+      tKneeLX = 0.2;
+      tArmLX = 0.8 * (1 - e);
+      tArmRX = -0.9 * (1 - e);
+    }
+    blendRate = 28;
+  } else if (chargePower > 0.05) {
+    // Live Shot Charge Wind-up pose while holding Space / SHOT button!
+    const c = Math.min(1, chargePower);
+    tHipY = 1.03 - 0.05 * c;
+    tHipX = -0.18 * c;
+    tHipYRot = -0.42 * c;
+    tHipZ = -0.08 * c;
+    tLegRX = 0.98 * c;
+    tKneeRX = 1.25 * c;
+    tLegLX = -0.22 * c;
+    tKneeLX = 0.28;
+    tArmLX = -0.82 * c;
+    tArmLZ = 0.72 * c;
+    tArmRX = 0.48 * c;
+    tArmRZ = -0.42 * c;
+    tHeadX = 0.08 * c;
+    blendRate = 16;
   } else if (rig.celebrateTimer > 0) {
     rig.celebrateTimer = Math.max(0, rig.celebrateTimer - dt);
-    const bounce = Math.abs(Math.sin(time * 9)) * 0.22;
-    rig.hips.position.y = 1.12 + bounce;
-    rig.armL.rotation.x = -2.6;
-    rig.armR.rotation.x = -2.6;
-    rig.armL.rotation.z = 0.35;
-    rig.armR.rotation.z = -0.35;
-    rig.legL.hip.rotation.x = Math.sin(time * 9) * 0.32;
-    rig.legR.hip.rotation.x = -Math.sin(time * 9) * 0.32;
-  } else if (speed > 0.5) {
-    rig.animPhase += dt * (sprinting ? 14.5 : 10.5) * Math.min(1.3, 0.5 + speed / 12);
+    const bounce = Math.abs(Math.sin(time * 8.5)) * 0.22;
+    tHipY = 1.12 + bounce;
+    tHipX = -0.08;
+    tArmLX = -2.55; tArmLZ = 0.38;
+    tArmRX = -2.55; tArmRZ = -0.38;
+    tLegLX = Math.sin(time * 8.5) * 0.32;
+    tLegRX = -Math.sin(time * 8.5) * 0.32;
+    blendRate = 14;
+  } else if (speed > 0.45) {
+    rig.animPhase += dt * (sprinting ? 14.8 : 10.6) * Math.min(1.35, 0.52 + speed / 11.5);
     const ph = rig.animPhase;
-    const amp = Math.min(1.0, speed / 9.5) * (sprinting ? 1.18 : 0.85);
-    rig.hips.position.y = 1.04 + Math.abs(Math.sin(ph)) * 0.14;
-    rig.hips.rotation.x = sprinting ? 0.26 : 0.14;
-    rig.legL.hip.rotation.x = Math.sin(ph) * 0.82 * amp;
-    rig.legR.hip.rotation.x = -Math.sin(ph) * 0.82 * amp;
-    rig.legL.knee.rotation.x = Math.max(0, -Math.cos(ph)) * 0.92 * amp;
-    rig.legR.knee.rotation.x = Math.max(0, Math.cos(ph)) * 0.92 * amp;
-    rig.armL.rotation.x = -Math.sin(ph) * 0.72 * amp;
-    rig.armR.rotation.x = Math.sin(ph) * 0.72 * amp;
-    rig.armL.rotation.z = 0.22;
-    rig.armR.rotation.z = -0.22;
+    const amp = Math.min(1.0, speed / 9.2) * (sprinting ? 1.2 : 0.86);
+    tHipY = 1.03 + Math.abs(Math.sin(ph)) * 0.16 * amp;
+    tHipX = (sprinting ? 0.3 : 0.16) * amp;
+    tHipYRot = -Math.sin(ph) * 0.16 * amp;
+    tHipZ = THREE.MathUtils.clamp(turnBank, -0.32, 0.32);
+    tLegLX = Math.sin(ph) * 0.88 * amp;
+    tLegRX = -Math.sin(ph) * 0.88 * amp;
+    tKneeLX = Math.max(0.06, -Math.cos(ph)) * 0.98 * amp;
+    tKneeRX = Math.max(0.06, Math.cos(ph)) * 0.98 * amp;
+    tArmLX = -Math.sin(ph) * 0.82 * amp;
+    tArmRX = Math.sin(ph) * 0.82 * amp;
+    tArmLZ = 0.24;
+    tArmRZ = -0.24;
+    tHeadX = -0.14 * amp;
+    blendRate = 16;
   } else {
     const idle = Math.sin(time * 3.2 + rig.animPhase);
-    rig.hips.position.y = 1.07 + idle * 0.035;
-    rig.legL.hip.rotation.x = 0.08;
-    rig.legR.hip.rotation.x = -0.08;
-    rig.legL.knee.rotation.x = 0.15;
-    rig.legR.knee.rotation.x = 0.15;
-    rig.armL.rotation.x = 0.1;
-    rig.armR.rotation.x = -0.1;
-    rig.armL.rotation.z = 0.24;
-    rig.armR.rotation.z = -0.24;
+    tHipY = 1.07 + idle * 0.036;
+    tHeadX = idle * 0.03;
+    tArmLX = 0.14 + idle * 0.04;
+    tArmLZ = 0.34;
+    tArmRX = -0.1 + idle * 0.04;
+    tArmRZ = -0.34;
+    tLegLX = 0.09;
+    tLegRX = -0.09;
+    blendRate = 10;
   }
 
+  // Smooth exponential damping on every joint!
+  rig.hips.position.y = damp(rig.hips.position.y, tHipY, blendRate, dt);
+  rig.hips.rotation.x = damp(rig.hips.rotation.x, tHipX, blendRate, dt);
+  rig.hips.rotation.y = damp(rig.hips.rotation.y, tHipYRot, blendRate, dt);
+  rig.hips.rotation.z = damp(rig.hips.rotation.z, tHipZ, blendRate, dt);
+
+  rig.armL.rotation.x = damp(rig.armL.rotation.x, tArmLX, blendRate, dt);
+  rig.armL.rotation.z = damp(rig.armL.rotation.z, tArmLZ, blendRate, dt);
+  rig.armR.rotation.x = damp(rig.armR.rotation.x, tArmRX, blendRate, dt);
+  rig.armR.rotation.z = damp(rig.armR.rotation.z, tArmRZ, blendRate, dt);
+
+  rig.legL.hip.rotation.x = damp(rig.legL.hip.rotation.x, tLegLX, blendRate, dt);
+  rig.legL.knee.rotation.x = damp(rig.legL.knee.rotation.x, tKneeLX, blendRate, dt);
+  rig.legR.hip.rotation.x = damp(rig.legR.hip.rotation.x, tLegRX, blendRate, dt);
+  rig.legR.knee.rotation.x = damp(rig.legR.knee.rotation.x, tKneeRX, blendRate, dt);
+  rig.headPivot.rotation.x = damp(rig.headPivot.rotation.x, tHeadX, 12, dt);
+
+  // Secondary hair ponytail physics (Chigiri!)
   if (rig.hair.userData.ponytail) {
     rig.hair.userData.ponytail.rotation.x =
-      Math.PI + 0.4 + Math.min(0.6, speed * 0.045) + Math.sin(time * 12) * 0.08;
+      Math.PI + 0.4 + Math.min(0.65, speed * 0.048) + Math.sin(time * 12) * 0.09;
+    rig.hair.userData.ponytail.rotation.z = damp(
+      rig.hair.userData.ponytail.rotation.z,
+      -turnBank * 0.9,
+      10,
+      dt
+    );
   }
 
-  rig.arrow.visible = Boolean(state.isControlled);
-  if (state.isControlled) {
+  // Cleat Charge Ring glow scaling with shot charge power!
+  if (rig.cleatGlow) {
+    rig.cleatGlow.material.opacity = chargePower > 0.05 ? 0.55 + chargePower * 0.4 : 0;
+    rig.cleatGlow.scale.setScalar(0.8 + chargePower * 1.45 + Math.sin(time * 24) * 0.12);
+    rig.cleatGlow.rotation.z = time * 8;
+  }
+
+  if (state.isControlled && !hideHead) {
     rig.arrow.position.y = 3.85 + Math.sin(time * 7) * 0.14;
     rig.arrow.rotation.y = time * 3.2;
-    rig.activeRing.material.opacity = 0.8 + Math.sin(time * 8) * 0.15;
-    rig.activeRing.scale.setScalar(1 + Math.sin(time * 6) * 0.05);
-  } else {
-    rig.activeRing.material.opacity = 0;
   }
-
+  rig.activeRing.material.opacity = state.isControlled ? (hideHead ? 0.35 : 0.78 + Math.sin(time * 8) * 0.15) : 0;
   rig.targetRing.material.opacity = state.isPassTarget ? 0.65 + Math.sin(time * 10) * 0.2 : 0;
 
-  // Custom flame shader uniforms (vivid rim aura without blowing out face!)
+  // Custom GLSL flame aura shader uniforms
   rig.auraMat.uniforms.uTime.value = time;
-  const targetOp = egoActive ? 0.78 : (state.isControlled && sprinting ? 0.24 : 0);
+  const targetOp = hideHead ? 0 : (egoActive ? 0.78 : (state.isControlled && sprinting ? 0.24 : 0));
   rig.auraMat.uniforms.uOpacity.value += (targetOp - rig.auraMat.uniforms.uOpacity.value) * Math.min(1, dt * 8);
   rig.auraEyeGlow.intensity = egoActive ? 1.15 : 0;
   rig.eyes.forEach((iris) => {

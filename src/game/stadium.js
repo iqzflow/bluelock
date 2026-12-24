@@ -10,14 +10,90 @@ function createSoftBokehTexture() {
   const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
   g.addColorStop(0.0, 'rgba(255,255,255,1)');
   g.addColorStop(0.28, 'rgba(130,235,255,0.85)');
-  g.addColorStop(0.65, 'rgba(0,180,255,0.22)');
+  g.addColorStop(0.65, 'rgba(0,180,255,0.2)');
   g.addColorStop(1.0, 'rgba(0,0,0,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 }
 
-function createVolumetricBeamMaterial(colorHex = 0x58d8ff, opacity = 0.14) {
+function createPentagonCrestTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 512, 512);
+  ctx.translate(256, 256);
+
+  const drawPoly = (sides, r, rot = -Math.PI / 2) => {
+    ctx.beginPath();
+    for (let i = 0; i < sides; i++) {
+      const a = rot + (i / sides) * Math.PI * 2;
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  };
+
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.55)';
+  ctx.shadowColor = '#00e5ff';
+  ctx.shadowBlur = 16;
+  ctx.lineWidth = 6;
+  drawPoly(5, 200);
+  ctx.stroke();
+
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(200, 248, 255, 0.48)';
+  drawPoly(5, 146, -Math.PI / 2 + Math.PI / 5);
+  ctx.stroke();
+
+  // Inner lock keyhole geometric rays
+  for (let i = 0; i < 5; i++) {
+    const a = -Math.PI / 2 + (i / 5) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 62, Math.sin(a) * 62);
+    ctx.lineTo(Math.cos(a) * 200, Math.sin(a) * 200);
+    ctx.stroke();
+  }
+  drawPoly(5, 62);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createWingBannerTexture(label, sub, accent = '#00e5ff') {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#060f1f';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 14, 128);
+  ctx.fillRect(498, 0, 14, 128);
+  ctx.fillRect(0, 118, 512, 10);
+
+  ctx.fillStyle = '#e8f9ff';
+  ctx.font = 'bold 58px Teko, Impact, Arial Narrow, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 12;
+  ctx.fillText(label, 256, 54);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = accent;
+  ctx.font = 'bold 24px Chakra Petch, Arial, sans-serif';
+  ctx.fillText(sub, 256, 98);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createVolumetricBeamMaterial(colorHex = 0x58d8ff, opacity = 0.12) {
   return new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(colorHex) },
@@ -43,10 +119,9 @@ function createVolumetricBeamMaterial(colorHex = 0x58d8ff, opacity = 0.14) {
       varying vec3 vViewPos;
       void main() {
         vec3 V = normalize(vViewPos);
-        float edge = pow(abs(dot(normalize(vNormalView), V)), 1.75);
-        float vert = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.45, vUv.y);
-        float alpha = edge * vert * uOpacity;
-        gl_FragColor = vec4(uColor, alpha);
+        float edge = pow(abs(dot(normalize(vNormalView), V)), 1.8);
+        float vert = smoothstep(0.0, 0.32, vUv.y) * smoothstep(1.0, 0.42, vUv.y);
+        gl_FragColor = vec4(uColor, edge * vert * uOpacity);
       }
     `,
     transparent: true,
@@ -60,8 +135,14 @@ export function buildStadium(scene, texLoader) {
   const group = new THREE.Group();
   scene.add(group);
 
-  const skyTex = texLoader.load('./assets/stadium_skybox.jpg');
-  skyTex.colorSpace = THREE.SRGBColorSpace;
+  const wallTex = texLoader.load('./assets/bluelock_wall.jpg');
+  wallTex.colorSpace = THREE.SRGBColorSpace;
+  wallTex.wrapS = THREE.RepeatWrapping;
+  wallTex.wrapT = THREE.ClampToEdgeWrapping;
+
+  const jumboTex = texLoader.load('./assets/jumbotron_screen.jpg');
+  jumboTex.colorSpace = THREE.SRGBColorSpace;
+
   const turfTex = texLoader.load('./assets/pitch_turf.jpg');
   turfTex.wrapS = turfTex.wrapT = THREE.RepeatWrapping;
   turfTex.repeat.set(9, 6);
@@ -71,39 +152,45 @@ export function buildStadium(scene, texLoader) {
   const crowdTex = texLoader.load('./assets/crowd_banner.jpg');
   crowdTex.wrapS = THREE.RepeatWrapping;
   crowdTex.wrapT = THREE.ClampToEdgeWrapping;
-  crowdTex.repeat.set(4, 1);
+  crowdTex.repeat.set(3, 1);
   crowdTex.colorSpace = THREE.SRGBColorSpace;
 
-  // 1. Wide night dome skybox shell (far beyond camera & stands)
-  const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(180, 32, 18),
-    new THREE.MeshBasicMaterial({
-      map: skyTex,
-      side: THREE.BackSide,
-      color: 0x3b6396,
-      fog: false,
-    })
-  );
-  dome.position.y = 8;
-  group.add(dome);
+  // Enclosed Blue Lock Facility Dimensions (ample room behind every goal/touchline for TPP/OTS/FPP!)
+  const ROOM_HX = PITCH.HALF_L + 16; // 55m (X: -55..+55)
+  const ROOM_HZ = PITCH.HALF_W + 14; // 38m (Z: -38..+38)
+  const WALL_H = 26;
 
-  // Outer pitch apron
+  // 1. Dark Brutalist Concrete Apron Floor surrounding pitch
   const apron = new THREE.Mesh(
-    new THREE.PlaneGeometry(PITCH.LENGTH + 56, PITCH.WIDTH + 52),
-    new THREE.MeshStandardMaterial({ color: 0x050e20, roughness: 0.45, metalness: 0.25 })
+    new THREE.PlaneGeometry(ROOM_HX * 2 + 8, ROOM_HZ * 2 + 8),
+    new THREE.MeshStandardMaterial({ color: 0x091120, roughness: 0.5, metalness: 0.32 })
   );
   apron.rotation.x = -Math.PI / 2;
   apron.position.y = -0.04;
   apron.receiveShadow = true;
   group.add(apron);
 
-  // 2. Crisp High-Contrast Emerald Night Turf
+  // Glowing perimeter Blue Lock floor track strips
+  const floorStripMat = new THREE.MeshBasicMaterial({ color: 0x00c8ff, transparent: true, opacity: 0.7 });
+  [
+    { w: ROOM_HX * 2, d: 0.28, x: 0, z: -PITCH.HALF_W - 6 },
+    { w: ROOM_HX * 2, d: 0.28, x: 0, z: PITCH.HALF_W + 6 },
+    { w: 0.28, d: ROOM_HZ * 2, x: -PITCH.HALF_L - 8, z: 0 },
+    { w: 0.28, d: ROOM_HZ * 2, x: PITCH.HALF_L + 8, z: 0 },
+  ].forEach((s) => {
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.d), floorStripMat);
+    strip.rotation.x = -Math.PI / 2;
+    strip.position.set(s.x, 0.01, s.z);
+    group.add(strip);
+  });
+
+  // 2. Crisp Manicured Emerald Night Turf
   const pitch = new THREE.Mesh(
     new THREE.PlaneGeometry(PITCH.LENGTH + 4, PITCH.WIDTH + 4),
     new THREE.MeshStandardMaterial({
       map: turfTex,
-      color: 0x3f9f72,
-      roughness: 0.58,
+      color: 0x3b9d6e,
+      roughness: 0.56,
       metalness: 0.08,
     })
   );
@@ -111,147 +198,235 @@ export function buildStadium(scene, texLoader) {
   pitch.receiveShadow = true;
   group.add(pitch);
 
-  // Luminous crisp FIFA pitch lines (not over-bright so players pop!)
+  // Luminous crisp FIFA pitch lines + central Blue Lock Pentagon Crest!
   const linesTex = createPitchLinesTexture(1024, 640);
   const linesMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(PITCH.LENGTH + 2.8, PITCH.WIDTH + 2.8),
-    new THREE.MeshBasicMaterial({
-      map: linesTex,
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-      color: 0xcbeeff,
-    })
+    new THREE.MeshBasicMaterial({ map: linesTex, transparent: true, opacity: 0.92, depthWrite: false, color: 0xcbeeff })
   );
   linesMesh.rotation.x = -Math.PI / 2;
   linesMesh.position.y = 0.025;
   group.add(linesMesh);
 
-  // Meta Vision Holographic Grid overlay
+  const crest = new THREE.Mesh(
+    new THREE.PlaneGeometry(14, 14),
+    new THREE.MeshBasicMaterial({
+      map: createPentagonCrestTexture(),
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  crest.rotation.x = -Math.PI / 2;
+  crest.position.y = 0.032;
+  group.add(crest);
+
   const mvGrid = createMetaVisionGrid();
   group.add(mvGrid);
 
-  // 3. Perimeter Animated LED Ribbon Boards
-  const ledTex = createLedBoardTexture('#00d8ff', '#0050dd');
-  const ledMat = new THREE.MeshBasicMaterial({
-    map: ledTex,
-    color: 0x8be9ff,
-    side: THREE.DoubleSide,
+  // 3. 360° Enclosed Iconic Blue Lock Brutalist Facility Walls (bluelock_wall.jpg!)
+  const makeWall = (width, x, z, rotY, repeatX) => {
+    const t = wallTex.clone();
+    t.needsUpdate = true;
+    t.repeat.set(repeatX, 1);
+    const mat = new THREE.MeshStandardMaterial({
+      map: t,
+      roughness: 0.55,
+      metalness: 0.42,
+      emissive: 0x051a30,
+      emissiveIntensity: 0.38,
+    });
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(width, WALL_H), mat);
+    wall.position.set(x, WALL_H * 0.5, z);
+    wall.rotation.y = rotY;
+    group.add(wall);
+
+    // Continuous glowing horizontal iconic Blue Lock facility light strip bands
+    const bandMat = new THREE.MeshBasicMaterial({ color: 0x00d8ff });
+    [5.2, 13.8, 22.4].forEach((by, i) => {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(width, i === 1 ? 0.34 : 0.22, 0.22), bandMat);
+      strip.position.set(x, by, z);
+      strip.rotation.y = rotY;
+      // Nudge inward slightly toward pitch
+      strip.translateZ(0.2);
+      group.add(strip);
+    });
+  };
+  makeWall(ROOM_HX * 2, 0, -ROOM_HZ, 0, 4);           // North wall
+  makeWall(ROOM_HX * 2, 0, ROOM_HZ, Math.PI, 4);      // South wall
+  makeWall(ROOM_HZ * 2, ROOM_HX, 0, -Math.PI / 2, 3); // East wall (behind Rival goal!)
+  makeWall(ROOM_HZ * 2, -ROOM_HX, 0, Math.PI / 2, 3); // West wall (behind Blue goal!)
+
+  // Upper Crowd / Observation Tier ribbons wrapping inside North & South walls
+  const upperCrowdMat = new THREE.MeshBasicMaterial({
+    map: crowdTex,
+    color: 0x6ea9d6,
+    transparent: true,
+    opacity: 0.85,
   });
-  const boardH = 1.35;
+  [-ROOM_HZ + 0.6, ROOM_HZ - 0.6].forEach((wz, idx) => {
+    const tier = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_HX * 1.9, 6.2), upperCrowdMat);
+    tier.position.set(0, 18.2, wz);
+    tier.rotation.y = idx === 0 ? 0 : Math.PI;
+    group.add(tier);
+  });
+
+  // Heavy Brutalist Steel Buttress Columns around perimeter (never inside pitch!)
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x111a2c, roughness: 0.42, metalness: 0.72 });
+  const pillarStripMat = new THREE.MeshBasicMaterial({ color: 0x00c8f5 });
+  for (let i = -3; i <= 3; i++) {
+    const px = i * 16;
+    [-ROOM_HZ + 0.8, ROOM_HZ - 0.8].forEach((pz) => {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(1.8, WALL_H, 2.2), steelMat);
+      col.position.set(px, WALL_H * 0.5, pz);
+      group.add(col);
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(0.18, WALL_H - 2, 0.18), pillarStripMat);
+      glow.position.set(px, WALL_H * 0.5, pz + (pz < 0 ? 1.2 : -1.2));
+      group.add(glow);
+    });
+  }
+
+  // 4. Giant Glowing Blue Lock Jumbotron Radar Screens ABOVE BOTH GOALS (framed in TPP / OTS / FPP!)
+  const jumboMat = new THREE.MeshBasicMaterial({ map: jumboTex, color: 0xc2f6ff });
+  const jumboFrameMat = new THREE.MeshStandardMaterial({ color: 0x0c1628, roughness: 0.35, metalness: 0.8 });
+  const jumbos = [];
+  [-1, 1].forEach((side) => {
+    const jg = new THREE.Group();
+    const fx = side * (ROOM_HX - 1.4);
+    jg.position.set(fx, 14.2, 0);
+    jg.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(27, 12.2, 1.0), jumboFrameMat);
+    jg.add(frame);
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(25.2, 10.6), jumboMat);
+    screen.position.z = 0.55;
+    jg.add(screen);
+
+    // Wing badge signage flanking jumbotron
+    const wingL = new THREE.Mesh(
+      new THREE.PlaneGeometry(11, 2.75),
+      new THREE.MeshBasicMaterial({
+        map: createWingBannerTexture(side > 0 ? 'BLUE LOCK // V' : 'STRATUM // I', side > 0 ? 'TARGET ZONE' : 'DEFENSE LOCK', side > 0 ? '#00e5ff' : '#ff2a5f'),
+      })
+    );
+    wingL.position.set(-19.5, -1.8, 0.25);
+    jg.add(wingL);
+
+    const wingR = new THREE.Mesh(
+      new THREE.PlaneGeometry(11, 2.75),
+      new THREE.MeshBasicMaterial({
+        map: createWingBannerTexture(side > 0 ? 'EGOIST ARENA' : 'LOCKED XI', side > 0 ? 'DEVOUR & SCORE' : 'SURVIVAL MATCH', side > 0 ? '#00e5ff' : '#ff2a5f'),
+      })
+    );
+    wingR.position.set(19.5, -1.8, 0.25);
+    jg.add(wingR);
+
+    group.add(jg);
+    jumbos.push(jg);
+  });
+
+  // Glowing Metallic Blast Door Frames directly behind each goal
+  const blastMat = new THREE.MeshStandardMaterial({ color: 0x0b1526, roughness: 0.4, metalness: 0.78 });
+  [-1, 1].forEach((side) => {
+    const color = side > 0 ? 0x00e5ff : 0xff2a5f;
+    const arch = new THREE.Group();
+    arch.position.set(side * (ROOM_HX - 0.6), 0, 0);
+    arch.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(15.5, 6.8, 0.9), blastMat);
+    frame.position.y = 3.4;
+    arch.add(frame);
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(15.8, 0.3, 1.05), new THREE.MeshBasicMaterial({ color }));
+    edge.position.y = 6.85;
+    arch.add(edge);
+    [-7.7, 7.7].forEach((ex) => {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 6.8, 1.05), new THREE.MeshBasicMaterial({ color }));
+      strip.position.set(ex, 3.4, 0);
+      arch.add(strip);
+    });
+    group.add(arch);
+  });
+
+  // 5. Industrial Steel Roof Deck & Iconic Glowing Blue Lock Ceiling Grid!
+  const roof = new THREE.Mesh(
+    new THREE.PlaneGeometry(ROOM_HX * 2 + 4, ROOM_HZ * 2 + 4),
+    new THREE.MeshBasicMaterial({ color: 0x040914, side: THREE.DoubleSide })
+  );
+  roof.rotation.x = Math.PI / 2;
+  roof.position.y = WALL_H;
+  group.add(roof);
+
+  // Overhead cross trusses + glowing neon ceiling ribs
+  const trussMat = new THREE.MeshStandardMaterial({ color: 0x0d1729, roughness: 0.45, metalness: 0.72 });
+  const ceilLightMat = new THREE.MeshBasicMaterial({ color: 0x7deaff });
+  const haloRings = [];
+  for (let i = -3; i <= 3; i++) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, ROOM_HZ * 2), trussMat);
+    beam.position.set(i * 15, WALL_H - 0.9, 0);
+    group.add(beam);
+
+    const light = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, ROOM_HZ * 1.7), ceilLightMat);
+    light.position.set(i * 15, WALL_H - 1.6, 0);
+    group.add(light);
+  }
+  // Iconic central glowing hexagonal overhead light ring (Blue Lock signature!)
+  [
+    { r: 22, y: WALL_H - 2.0, tube: 0.42, sides: 5, color: 0x00d8ff },
+    { r: 10.5, y: WALL_H - 2.4, tube: 0.32, sides: 5, color: 0x99f6ff },
+  ].forEach((cfg) => {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(cfg.r, cfg.tube, 8, cfg.sides),
+      new THREE.MeshBasicMaterial({ color: cfg.color, transparent: true, opacity: 0.88 })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.rotation.z = -Math.PI / 2;
+    ring.position.y = cfg.y;
+    group.add(ring);
+    haloRings.push(ring);
+  });
+
+  // Soft Overhead Volumetric Down-Light Shafts (Fresnel shader — zero sharp edges!)
+  const shafts = [];
+  [[-22, 0], [0, 0], [22, 0]].forEach(([sx, sz]) => {
+    const beam = new THREE.Mesh(
+      new THREE.ConeGeometry(13, WALL_H - 2, 20, 1, true),
+      createVolumetricBeamMaterial(0x3ad8ff, 0.065)
+    );
+    beam.position.set(sx, WALL_H * 0.5, sz);
+    group.add(beam);
+    shafts.push(beam);
+  });
+
+  // 6. Perimeter Animated LED Ribbon Boards
+  const ledTex = createLedBoardTexture('#00e5ff', '#0055ff');
+  const ledMat = new THREE.MeshBasicMaterial({ map: ledTex, color: 0x99ecff, side: THREE.DoubleSide });
+  const boardH = 1.25;
   const distX = PITCH.HALF_L + 4.4;
   const distZ = PITCH.HALF_W + 4.0;
-
   const makeBoard = (w, x, z, rotY) => {
     const b = new THREE.Mesh(new THREE.PlaneGeometry(w, boardH), ledMat);
     b.position.set(x, boardH * 0.5, z);
     b.rotation.y = rotY;
     group.add(b);
   };
-  // Far north & side boards (keep south low so camera never clips!)
   makeBoard(distX * 2, 0, -distZ, 0);
+  makeBoard(distX * 2, 0, distZ, Math.PI);
   makeBoard(distZ * 2, -distX, 0, Math.PI / 2);
   makeBoard(distZ * 2, distX, 0, -Math.PI / 2);
-  const southBoard = new THREE.Mesh(new THREE.PlaneGeometry(distX * 2, 0.75), ledMat);
-  southBoard.position.set(0, 0.37, distZ + 2.2);
-  southBoard.rotation.y = Math.PI;
-  group.add(southBoard);
 
-  // 4. Open-South Curved Arena Bowl (stands frame NORTH, EAST, WEST far behind the pitch!)
-  const crowdMat = new THREE.MeshBasicMaterial({
-    map: crowdTex,
-    color: 0x6ea9d6,
-    side: THREE.BackSide,
-  });
-  // Back stadium bowl positioned safely behind camera radius (r = 72..92)
-  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(90, 74, 30, 12, 1, true), crowdMat);
-  bowl.position.set(0, 15, -4);
-  bowl.scale.set(1.16, 1, 0.94);
-  group.add(bowl);
-
-  // Architectural ribs strictly on the FAR arc (never crossing south camera!)
-  const ribMat = new THREE.MeshStandardMaterial({ color: 0x0b172f, roughness: 0.45, metalness: 0.7 });
-  const stripMat = new THREE.MeshBasicMaterial({ color: 0x00b8e6 });
-  for (let i = 0; i <= 8; i++) {
-    // Arc spans from West (PI) around North (1.5 PI) to East (2 PI) — strictly Z <= +6!
-    const ang = Math.PI + (i / 8) * Math.PI;
-    const rx = Math.cos(ang) * 76;
-    const rz = Math.sin(ang) * 58 - 4;
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 38, 1.4), ribMat);
-    pillar.position.set(rx, 19, rz);
-    pillar.lookAt(0, 19, 0);
-    pillar.rotateX(0.18);
-    group.add(pillar);
-
-    const glowStrip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 35, 0.18), stripMat);
-    glowStrip.position.set(Math.cos(ang) * 74, 18.5, Math.sin(ang) * 56.5 - 4);
-    glowStrip.lookAt(0, 18.5, 0);
-    glowStrip.rotateX(0.18);
-    group.add(glowStrip);
-  }
-
-  // Far-North glowing roof fascia arch (creates iconic Neo Egoist silhouette!)
-  const haloRings = [];
-  const archSpecs = [
-    { r: 34, y: 40, z: -20, tube: 0.42, color: 0x00c8f5 },
-    { r: 19, y: 43, z: -12, tube: 0.34, color: 0x38bdf8 },
-  ];
-  archSpecs.forEach((cfg, idx) => {
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(cfg.r, cfg.tube, 8, idx === 0 ? 6 : 32),
-      new THREE.MeshBasicMaterial({ color: cfg.color, transparent: true, opacity: 0.85 })
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(0, cfg.y, cfg.z);
-    if (idx === 0) ring.scale.set(1.35, 0.72, 1);
-    group.add(ring);
-    haloRings.push(ring);
-  });
-
-  // 5. Soft Volumetric Floodlight Shafts (far north bank only — zero camera obstruction, zero hard edges!)
-  const floodPositions = [
-    [-42, 34, -44], [-14, 36, -46], [14, 36, -46], [42, 34, -44],
-  ];
-  const bulbMat = new THREE.MeshBasicMaterial({ color: 0x9ce8ff });
-  const shafts = [];
-
-  floodPositions.forEach(([x, y, z]) => {
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.8, 1.2), ribMat);
-    housing.position.set(x, y, z);
-    housing.lookAt(0, 0, -4);
-    group.add(housing);
-
-    const bank = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 0.9), bulbMat);
-    bank.position.set(x, y - 0.1, z + 0.7);
-    bank.lookAt(0, 0, 0);
-    group.add(bank);
-
-    // Smooth Fresnel + vertical fade volumetric beam shader
-    const beamMat = createVolumetricBeamMaterial(0x4dd8ff, 0.11);
-    const beam = new THREE.Mesh(new THREE.ConeGeometry(14, 46, 20, 1, true), beamMat);
-    beam.position.set(x * 0.65, y * 0.45, z * 0.62);
-    beam.lookAt(x * 0.28, -2, -4);
-    beam.rotateX(Math.PI / 2);
-    group.add(beam);
-    shafts.push(beam);
-  });
-
-  // 6. Vertical Goal Celebration Light Pillars (hidden until GOAL!)
-  const pillarGeo = new THREE.CylinderGeometry(1.1, 2.8, 42, 16, 1, true);
+  // 7. Vertical Goal Celebration Light Pillars
+  const pillarGeo = new THREE.CylinderGeometry(1.1, 2.8, WALL_H, 16, 1, true);
   const goalPillars = [];
   [-1, 1].forEach((side) => {
     [-1, 1].forEach((zp) => {
-      const m = new THREE.Mesh(
-        pillarGeo,
-        createVolumetricBeamMaterial(side > 0 ? 0x00e5ff : 0xff2a5f, 0.0)
-      );
-      m.position.set(side * (PITCH.HALF_L + 1.5), 21, zp * (PITCH.GOAL_WIDTH * 0.5 + 1.6));
+      const m = new THREE.Mesh(pillarGeo, createVolumetricBeamMaterial(side > 0 ? 0x00e5ff : 0xff2a5f, 0.0));
+      m.position.set(side * (PITCH.HALF_L + 1.5), WALL_H * 0.5, zp * (PITCH.GOAL_WIDTH * 0.5 + 1.6));
       group.add(m);
       goalPillars.push({ mesh: m, side });
     });
   });
 
-  // 7. Corner Flags
+  // 8. Corner Flags
   const flags = [];
   [
     [-PITCH.HALF_L, -PITCH.HALF_W],
@@ -274,7 +449,7 @@ export function buildStadium(scene, texLoader) {
     flags.push(flag);
   });
 
-  // 8. Detailed 3D Goals with Deformable Billowing Nets
+  // 9. Goals with Deformable Billowing Nets
   const goals = {
     right: createGoal(PITCH.HALF_L, 1, 0x00e5ff),
     left: createGoal(-PITCH.HALF_L, -1, 0xff2a5f),
@@ -282,37 +457,37 @@ export function buildStadium(scene, texLoader) {
   group.add(goals.right.group);
   group.add(goals.left.group);
 
-  // 9. Soft Circular Bokeh Arena Light Motes (NO square pixels!)
-  const moteCount = 150;
+  // 10. Soft Circular Bokeh Arena Motes
+  const moteCount = 160;
   const motePos = new Float32Array(moteCount * 3);
   for (let i = 0; i < moteCount; i++) {
-    motePos[i * 3] = (Math.random() - 0.5) * (PITCH.LENGTH + 20);
-    motePos[i * 3 + 1] = 1.2 + Math.random() * 20;
-    motePos[i * 3 + 2] = -28 + Math.random() * 44; // keep mostly ahead of camera
+    motePos[i * 3] = (Math.random() - 0.5) * (ROOM_HX * 1.8);
+    motePos[i * 3 + 1] = 1.2 + Math.random() * (WALL_H - 4);
+    motePos[i * 3 + 2] = (Math.random() - 0.5) * (ROOM_HZ * 1.8);
   }
   const moteGeo = new THREE.BufferGeometry();
   moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
-  const moteMat = new THREE.PointsMaterial({
-    map: createSoftBokehTexture(),
-    color: 0x7df9ff,
-    size: 0.72,
-    transparent: true,
-    opacity: 0.42,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const motes = new THREE.Points(moteGeo, moteMat);
+  const motes = new THREE.Points(
+    moteGeo,
+    new THREE.PointsMaterial({
+      map: createSoftBokehTexture(),
+      color: 0x7df9ff,
+      size: 0.68,
+      transparent: true,
+      opacity: 0.38,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
   group.add(motes);
 
-  // Balanced High-Contrast Anime Stadium Lighting
-  const hemi = new THREE.HemisphereLight(0x9ce2ff, 0x0b1f38, 1.05);
-  scene.add(hemi);
-
-  const keyLight = new THREE.DirectionalLight(0xf3fbff, 1.65);
-  keyLight.position.set(14, 34, 24);
+  // High-Contrast Anime Facility Lighting
+  scene.add(new THREE.HemisphereLight(0xa3e6ff, 0x091a30, 1.15));
+  const keyLight = new THREE.DirectionalLight(0xf3fbff, 1.55);
+  keyLight.position.set(16, 24, 18);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(1024, 1024);
-  keyLight.shadow.camera.near = 6;
+  keyLight.shadow.camera.near = 4;
   keyLight.shadow.camera.far = 96;
   const sd = 44;
   keyLight.shadow.camera.left = -sd;
@@ -322,15 +497,14 @@ export function buildStadium(scene, texLoader) {
   keyLight.shadow.bias = -0.0007;
   scene.add(keyLight);
 
-  const rimCyan = new THREE.DirectionalLight(0x00d5ff, 0.85);
-  rimCyan.position.set(-30, 16, -24);
+  const rimCyan = new THREE.DirectionalLight(0x00d5ff, 0.78);
+  rimCyan.position.set(-34, 14, -22);
   scene.add(rimCyan);
 
-  const rimFill = new THREE.DirectionalLight(0x94c5ff, 0.52);
-  rimFill.position.set(22, 12, -26);
-  scene.add(rimFill);
+  const rimEast = new THREE.DirectionalLight(0x45c8ff, 0.55);
+  rimEast.position.set(34, 12, 16);
+  scene.add(rimEast);
 
-  // Controlled Hero Spotlight for EGO Cutscenes (NO whiteout glare!)
   const egoSpot = new THREE.SpotLight(0x00e5ff, 0, 50, Math.PI / 6, 0.65, 1.2);
   egoSpot.position.set(0, 22, 0);
   scene.add(egoSpot);
@@ -371,22 +545,20 @@ export function buildStadium(scene, texLoader) {
             : 0;
         });
       } else {
-        ledMat.color.setHex(egoActiveColor ?? 0x8be9ff);
-        goalPillars.forEach((p) => {
-          p.mesh.material.uniforms.uOpacity.value = 0;
-        });
+        ledMat.color.setHex(egoActiveColor ?? 0x99ecff);
+        goalPillars.forEach((p) => { p.mesh.material.uniforms.uOpacity.value = 0; });
       }
 
       haloRings.forEach((r, i) => {
-        r.rotation.z = time * (0.05 * (i % 2 === 0 ? 1 : -1));
+        r.rotation.z = -Math.PI / 2 + time * (0.04 * (i % 2 === 0 ? 1 : -1));
       });
       flags.forEach((f, idx) => {
         f.rotation.y = Math.sin(time * 4.5 + idx * 1.4) * 0.25;
       });
       motes.rotation.y = time * 0.01;
-      motes.position.y = Math.sin(time * 0.35) * 0.45;
+      motes.position.y = Math.sin(time * 0.35) * 0.35;
 
-      const targetMV = metaVisionActive ? 0.4 : 0.0;
+      const targetMV = metaVisionActive ? 0.36 : 0.0;
       mvGrid.material.opacity += (targetMV - mvGrid.material.opacity) * Math.min(1, dt * 6);
 
       ['left', 'right'].forEach((k) => updateGoalNet(goals[k], dt));
@@ -477,12 +649,7 @@ function createGoal(goalX, dirSign, glowColor) {
     group.add(sideTop, backPost);
   });
 
-  const netMat = new THREE.MeshBasicMaterial({
-    color: 0xdffaff,
-    wireframe: true,
-    transparent: true,
-    opacity: 0.45,
-  });
+  const netMat = new THREE.MeshBasicMaterial({ color: 0xdffaff, wireframe: true, transparent: true, opacity: 0.48 });
   const backNetGeo = new THREE.PlaneGeometry(gw, gh, 16, 8);
   backNetGeo.rotateY(Math.PI / 2);
   const backNetBase = backNetGeo.attributes.position.array.slice();

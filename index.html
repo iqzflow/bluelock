@@ -80,6 +80,7 @@
               <span><b>E</b> Pass</span>
               <span><b>Q</b> Tackle/Switch</span>
               <span><b>F</b> EGO Skill</span>
+              <span><b>C</b> TPP/OTS/FPP</span>
               <span><b>M</b> Meta Vision</span>
             </div>
           </div>
@@ -138,6 +139,9 @@
           </div>
 
           <div class="hud-actions">
+            <button id="btn-camera" class="hud-icon-btn hud-cam-btn" title="Switch Camera (C)" aria-label="Switch Camera Mode">
+              <span id="cam-mode-label">TPP</span>
+            </button>
             <button id="btn-metavision" class="hud-icon-btn" title="Meta Vision (M)" aria-label="Toggle Meta Vision">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2">
                 <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z" />
@@ -199,6 +203,7 @@
 
           <div class="hud-key-hint">
             <span id="hint-ego" class="hint-chip"><b>F</b> EGO</span>
+            <span class="hint-chip"><b>C</b> CAM</span>
             <span class="hint-chip"><b>SPACE</b> SHOOT</span>
             <span class="hint-chip"><b>E</b> PASS</span>
             <span class="hint-chip"><b>Q</b> TACKLE</span>

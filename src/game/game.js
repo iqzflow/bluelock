@@ -85,6 +85,14 @@ export class EgoXIGame {
     this.time = 0;
     this.pendingSuperShot = false;
 
+    // Action Camera System: 'tpp' (default) | 'ots' (over-the-shoulder) | 'fpp' (first-person)
+    this.cameraMode = 'tpp';
+    this.camYaw = 0;          // 0 = looking along +X straight toward Rival goal & jumbotron!
+    this.camFovPunch = 0;
+    this.camHeadBob = 0;
+    this.camDrag = { active: false, lastX: 0, id: null };
+    this.camUserTimer = 0;
+
     // Controls
     this.keys = new Set();
     this.touchMove = { x: 0, y: 0 };
@@ -277,6 +285,23 @@ export class EgoXIGame {
     this.ui.showScreen('title');
   }
 
+  cycleCameraMode() {
+    sound.unlock();
+    const order = ['tpp', 'ots', 'fpp'];
+    const idx = order.indexOf(this.cameraMode);
+    this.cameraMode = order[(idx + 1) % order.length];
+    const label = this.cameraMode.toUpperCase();
+    const badge = document.getElementById('cam-mode-label');
+    if (badge) badge.textContent = label;
+    sound.playUI();
+    if (this.state === 'playing') {
+      const desc = this.cameraMode === 'tpp' ? 'TPP // THIRD PERSON'
+        : this.cameraMode === 'ots' ? 'OTS // OVER SHOULDER'
+        : 'FPP // FIRST PERSON';
+      this.ui.toast(desc, false, 0.95);
+    }
+  }
+
   toggleMetaVision() {
     sound.unlock();
     this.metaVision = !this.metaVision;
@@ -289,6 +314,8 @@ export class EgoXIGame {
   }
 
   resetPositions(giveBlueStart = true) {
+    this.camYaw = 0;
+    this.camFovPunch = 0;
     this.players.forEach((p) => {
       p.pos.copy(p.home);
       p.vel.set(0, 0, 0);
@@ -334,7 +361,6 @@ export class EgoXIGame {
     this.cutsceneTarget = p;
     this.pendingSuperShot = this.ballOwner === p || this.ballPos.distanceTo(p.pos) < 3.6;
 
-    // Dramatic anime flash + sound + bloom spike + spotlight!
     sound.playEgoAwaken();
     this.ui.triggerFlash(p.spec.id === 'barou' || p.spec.id === 'chigiri' ? 'crimson' : 'cyan');
     this.ui.playCutin(p.spec);
@@ -364,11 +390,13 @@ export class EgoXIGame {
     this.kickCooldown = 0.45;
     this.stats.shots++;
 
-    p.rig.kickTimer = 0.34;
+    p.rig.kickTimer = 0.4;
     p.facing.set(dir.x, 0, dir.z).normalize();
     sound.playSuperShot();
-    this.hitstopTimer = 0.08;
-    this.cameraShake = 0.9;
+    this.hitstopTimer = 0.085;
+    this.cameraShake = 0.95;
+    this.camFovPunch = 11.0;
+    this.vfx.spawnKickSlash(p.pos, p.facing, p.spec.accentHex, 1.45);
     this.vfx.spawnShockwave(this.ballPos.clone(), dir, p.spec.accentHex, 5.2);
     this.vfx.spawnPuzzleBurst(this.ballPos.clone(), 22, p.spec.accentHex, 12, 5);
     this.vfx.spawnSparks(this.ballPos.clone(), 24, p.spec.accentHex, 16);
@@ -381,10 +409,18 @@ export class EgoXIGame {
     if (this.ballOwner !== p && this.ballPos.distanceTo(p.pos) > 3.6) return;
 
     const egoBoost = this.egoActiveTimer > 0;
-    // Smart aim assist toward right goal blended with directional input
+    // Aim along camera yaw blended with goal assist when looking toward Rival goal (+X)!
+    const camFwd = new THREE.Vector3(Math.cos(this.camYaw), 0, Math.sin(this.camYaw));
+    const goalCenter = new THREE.Vector3(PITCH.HALF_L, 0, 0);
+    const toGoal = goalCenter.sub(this.ballPos);
+    toGoal.y = 0;
+    toGoal.normalize();
     const move = this.getInputVec();
-    const goalCenter = new THREE.Vector3(PITCH.HALF_L, 0, THREE.MathUtils.clamp(move.z * 4.4, -4.6, 4.6));
-    const dir = goalCenter.sub(this.ballPos);
+    const aimBlend = camFwd.dot(toGoal) > 0.35
+      ? toGoal.clone().lerp(camFwd, 0.38).normalize()
+      : camFwd;
+    const goalTargetZ = THREE.MathUtils.clamp((move.z || aimBlend.z) * 4.4, -4.6, 4.6);
+    const dir = new THREE.Vector3(PITCH.HALF_L, 0, goalTargetZ).sub(this.ballPos);
     dir.y = 0;
     dir.normalize();
 
@@ -393,7 +429,7 @@ export class EgoXIGame {
 
     this.ballOwner = null;
     this.ballVel.set(dir.x * baseSpd * mult, 3.0 + power * 5.2 + (egoBoost ? 1.8 : 0), dir.z * baseSpd * mult);
-    this.ballSpinY = move.z * (p.spec.curveMult ?? 0.6) * (egoBoost ? 1.8 : 0.9);
+    this.ballSpinY = (move.z || 0) * (p.spec.curveMult ?? 0.6) * (egoBoost ? 1.8 : 0.9);
     this.lastTouchTeam = 'blue';
     this.lastTouchPlayer = p;
     this.superShotActive = egoBoost || power > 0.85;
@@ -402,16 +438,18 @@ export class EgoXIGame {
     this.stats.shots++;
     this.egoGauge = Math.min(100, this.egoGauge + 12);
 
-    p.rig.kickTimer = 0.34;
+    p.rig.kickTimer = 0.4;
     p.facing.copy(dir);
+    this.camFovPunch = egoBoost || power > 0.7 ? 7.5 : 3.8;
+    this.vfx.spawnKickSlash(p.pos, dir, p.spec.accentHex, egoBoost ? 1.35 : (0.85 + power * 0.4));
     if (egoBoost || power > 0.85) {
       sound.playSuperShot();
-      this.cameraShake = 0.55;
-      this.vfx.spawnShockwave(this.ballPos.clone(), dir, p.spec.accentHex, 4.0);
+      this.cameraShake = 0.58;
+      this.vfx.spawnShockwave(this.ballPos.clone(), dir, p.spec.accentHex, 4.2);
       this.vfx.spawnSparks(this.ballPos.clone(), 16, p.spec.accentHex, 13);
     } else {
       sound.playKick(power);
-      this.vfx.spawnSparks(this.ballPos.clone(), 8, 0xffffff, 8);
+      this.vfx.spawnSparks(this.ballPos.clone(), 10, p.spec.accentHex, 9);
     }
   }
 
@@ -440,9 +478,10 @@ export class EgoXIGame {
     this.lastTouchPlayer = p;
     this.kickCooldown = 0.26;
     this.egoGauge = Math.min(100, this.egoGauge + 8);
-    p.rig.kickTimer = 0.28;
+    p.rig.kickTimer = 0.34;
     p.facing.copy(dir);
     sound.playKick(0.45);
+    this.vfx.spawnKickSlash(p.pos, dir, 0x7df9ff, 0.65);
     this.vfx.spawnSparks(this.ballPos.clone(), 6, 0x00e5ff, 6);
     this.controlled = target;
   }
@@ -507,13 +546,19 @@ export class EgoXIGame {
   }
 
   getInputVec() {
-    let x = this.touchMove.x;
-    let z = this.touchMove.y;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) x -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) x += 1;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) z -= 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) z += 1;
-    const v = new THREE.Vector3(x, 0, z);
+    let forward = -this.touchMove.y;
+    let right = this.touchMove.x;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) forward += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) forward -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) right += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) right -= 1;
+
+    // Camera-relative horizontal movement vector!
+    const fx = Math.cos(this.camYaw);
+    const fz = Math.sin(this.camYaw);
+    const rx = -fz;
+    const rz = fx;
+    const v = new THREE.Vector3(fx * forward + rx * right, 0, fz * forward + rz * right);
     if (v.lengthSq() > 1) v.normalize();
     return v;
   }
@@ -553,15 +598,18 @@ export class EgoXIGame {
     this.vfx.update(dt);
 
     if (this.state === 'title') {
-      this.demoOrbit += dt * 0.32;
-      // Sweep gracefully across the OPEN south vista framing striker + north Blue Lock dome!
-      const sx = Math.sin(this.demoOrbit) * 18;
-      const sz = 23 + Math.cos(this.demoOrbit * 0.7) * 5;
-      this.camera.position.set(sx, 10.5 + Math.sin(this.demoOrbit * 1.1) * 1.2, sz);
-      this.camLookAt.set(-1.5, 2.1, -6);
+      this.demoOrbit += dt * 0.28;
+      // Dramatic low sweeping shot INSIDE the enclosed Blue Lock facility toward Ace + giant pentagon jumbotron!
+      const ace = this.controlled ?? this.players[0];
+      const ax = ace?.pos.x ?? -2;
+      const az = ace?.pos.z ?? 0;
+      const sx = ax - 14 + Math.cos(this.demoOrbit) * 4.5;
+      const sz = az + Math.sin(this.demoOrbit) * 14;
+      this.camera.position.set(sx, 5.8 + Math.sin(this.demoOrbit * 0.9) * 1.1, sz);
+      this.camLookAt.set(ax + 12, 3.6, az * 0.5);
       this.camera.lookAt(this.camLookAt);
       this.players.forEach((p) => {
-        animateCharacter(p.rig, { speed: 0, isControlled: p.isAce, egoActive: p.isAce }, dt, this.time);
+        animateCharacter(p.rig, { speed: 0, isControlled: p.isAce, egoActive: p.isAce, hideHead: false }, dt, this.time);
         if (p.isAce) this.vfx.emitLightningAround(p.pos, p.spec.accentHex, 1.5);
       });
       this.updateBallVisuals();
@@ -667,11 +715,11 @@ export class EgoXIGame {
     // Determine closest AI presser per team
     const rivalOutfield = this.players.filter((p) => p.team === 'rival' && !p.isGK);
     rivalOutfield.sort((a, b) => a.pos.distanceTo(this.ballPos) - b.pos.distanceTo(this.ballPos));
-    const rivalPresser = rivalOutfield[0];
+    const rivalPresser = this.modeKey === 'practice' ? null : rivalOutfield[0];
 
     const blueOutfield = this.players.filter((p) => p.team === 'blue' && !p.isGK && p !== this.controlled);
     blueOutfield.sort((a, b) => a.pos.distanceTo(this.ballPos) - b.pos.distanceTo(this.ballPos));
-    const blueHelper = this.ballOwner?.team === 'blue' ? null : blueOutfield[0];
+    const blueHelper = (this.ballOwner?.team === 'blue' || this.modeKey === 'practice') ? null : blueOutfield[0];
 
     for (const p of this.players) {
       if (p.tackleCd > 0) p.tackleCd -= dt;
@@ -731,7 +779,7 @@ export class EgoXIGame {
             this.superShotActive = false;
             this.lastTouchTeam = p.team;
             this.lastTouchPlayer = p;
-            if (p.team === 'blue' && !p.isGK) this.controlled = p;
+            if (p.team === 'blue' && !p.isGK && this.modeKey !== 'practice') this.controlled = p;
             if (p.isGK) this.gkClearDelay = 0.55;
           } else if (this.ballOwner.team !== p.team && p.tackleCd <= 0 && !this.ballOwner.isGK) {
             // Contested steal check
@@ -743,7 +791,7 @@ export class EgoXIGame {
               p.tackleCd = 0.6;
               this.kickCooldown = 0.25;
               if (p.team === 'blue') {
-                this.controlled = p;
+                if (!p.isGK && this.modeKey !== 'practice') this.controlled = p;
                 this.stats.steals++;
                 this.egoGauge = Math.min(100, this.egoGauge + 14);
                 sound.playSteal();
@@ -756,9 +804,16 @@ export class EgoXIGame {
         }
       }
 
-      // Apply transform & animation
+      // Apply transform & smooth kinetic animation
+      const yawNow = Math.atan2(p.facing.x, p.facing.z);
+      let dYaw = yawNow - (p.rig.lastYaw ?? yawNow);
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      p.rig.lastYaw = yawNow;
+      p.rig.leanSmooth = (p.rig.leanSmooth ?? 0) * 0.85 + THREE.MathUtils.clamp(-dYaw * 2.4, -0.35, 0.35) * 0.15;
+
       p.rig.root.position.copy(p.pos);
-      p.rig.root.rotation.y = Math.atan2(p.facing.x, p.facing.z);
+      p.rig.root.rotation.y = yawNow;
       const isEgo = p.team === 'blue' && this.egoActiveTimer > 0 && isCtrl;
       animateCharacter(p.rig, {
         speed: p.vel.length(),
@@ -766,6 +821,9 @@ export class EgoXIGame {
         isControlled: isCtrl,
         isPassTarget: p === this.passTarget,
         egoActive: isEgo,
+        chargePower: isCtrl && this.isCharging ? this.chargePower : 0,
+        hideHead: isCtrl && this.cameraMode === 'fpp' && this.state === 'playing',
+        turnBank: p.rig.leanSmooth,
       }, dt, this.time);
 
       if (isEgo) this.vfx.emitLightningAround(p.pos, p.spec.accentHex, 1.5);
@@ -1029,27 +1087,108 @@ export class EgoXIGame {
   }
 
   updateCamera(dt) {
-    const focusX = THREE.MathUtils.lerp(this.ballPos.x, this.controlled?.pos.x ?? 0, 0.38);
-    const focusZ = THREE.MathUtils.lerp(this.ballPos.z, this.controlled?.pos.z ?? 0, 0.34);
-    const zoomOut = this.metaVision ? 1.22 : 1.0;
+    const p = this.controlled;
+    if (!p) return;
 
-    // Closer heroic broadcast angle so anime strikers read crisp & bold!
-    const targetPos = new THREE.Vector3(
-      focusX * 0.76,
-      (this.metaVision ? 23 : 14.8) * zoomOut,
-      focusZ * 0.42 + (this.metaVision ? 32 : 24.5) * zoomOut
-    );
-    this.camera.position.lerp(targetPos, Math.min(1, dt * 5.2));
-
-    // Subtle dramatic camera shake on big kicks & goals
-    if (this.cameraShake > 0.01) {
-      this.camera.position.x += (Math.random() - 0.5) * this.cameraShake * 0.75;
-      this.camera.position.y += (Math.random() - 0.5) * this.cameraShake * 0.5;
-      this.cameraShake *= Math.pow(0.06, dt);
+    // Gentle auto-align camera toward Rival goal (+X) when user isn't dragging
+    if (this.camUserTimer > 0) {
+      this.camUserTimer = Math.max(0, this.camUserTimer - dt);
+    } else {
+      const toGoalX = PITCH.HALF_L - p.pos.x;
+      const toGoalZ = 0 - p.pos.z;
+      const goalYaw = Math.atan2(toGoalZ, Math.max(4, toGoalX));
+      let diff = goalYaw - this.camYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.camYaw += diff * Math.min(1, dt * 1.4);
     }
 
-    const lookTarget = new THREE.Vector3(focusX * 0.94, 1.15, focusZ * 0.62 - 1.2);
-    this.camLookAt.lerp(lookTarget, Math.min(1, dt * 7.2));
+    const fx = Math.cos(this.camYaw);
+    const fz = Math.sin(this.camYaw);
+    const rx = -fz;
+    const rz = fx;
+    const speed = p.vel.length();
+    const sprinting = speed > 10.5 || this.egoActiveTimer > 0;
+    const mvZoom = this.metaVision ? 1.32 : 1.0;
+
+    // Dynamic FOV sprint & kick punch
+    this.camFovPunch *= Math.pow(0.03, dt);
+    const baseFov =
+      this.cameraMode === 'fpp' ? (sprinting ? 82 : 70)
+      : this.cameraMode === 'ots' ? (sprinting ? 60 : 51)
+      : (sprinting ? 65 : 55);
+    const targetFov = baseFov + this.camFovPunch + (this.metaVision ? 7 : 0);
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 9);
+      this.camera.updateProjectionMatrix();
+    }
+
+    let targetPos;
+    let lookTarget;
+
+    if (this.cameraMode === 'fpp') {
+      // First-Person Eye-Level Striker Camera with sprint bob & kick lunge!
+      this.camHeadBob += dt * (speed > 0.8 ? (sprinting ? 14.5 : 10.2) : 2.2);
+      const bobY = speed > 0.8 ? Math.sin(this.camHeadBob * 2) * 0.085 : Math.sin(this.camHeadBob) * 0.018;
+      const kickLunge = p.rig.kickTimer > 0 ? 0.25 : 0;
+      targetPos = new THREE.Vector3(
+        p.pos.x + fx * (0.38 + kickLunge),
+        2.32 + bobY,
+        p.pos.z + fz * (0.38 + kickLunge)
+      );
+      lookTarget = new THREE.Vector3(
+        p.pos.x + fx * 18,
+        1.85 + bobY * 0.4 - (p.rig.kickTimer > 0 ? 0.35 : 0),
+        p.pos.z + fz * 18
+      );
+      this.camera.position.lerp(targetPos, Math.min(1, dt * 20));
+      this.camLookAt.lerp(lookTarget, Math.min(1, dt * 18));
+    } else if (this.cameraMode === 'ots') {
+      // Over-The-Right-Shoulder Dramatic Anime Action Camera!
+      const dist = 4.9 * mvZoom;
+      const shoulderR = 1.38;
+      targetPos = new THREE.Vector3(
+        p.pos.x - fx * dist + rx * shoulderR,
+        2.62 * mvZoom,
+        p.pos.z - fz * dist + rz * shoulderR
+      );
+      lookTarget = new THREE.Vector3(
+        p.pos.x + fx * 13 + rx * 0.55,
+        1.92,
+        p.pos.z + fz * 13 + rz * 0.55
+      );
+      this.camera.position.lerp(targetPos, Math.min(1, dt * 10));
+      this.camLookAt.lerp(lookTarget, Math.min(1, dt * 12));
+    } else {
+      // Default TPP: Dynamic Behind-The-Back Action Camera (Blue Lock Rivals / Rematch vibe!)
+      const dist = 9.4 * mvZoom;
+      const height = 4.35 * mvZoom;
+      targetPos = new THREE.Vector3(
+        p.pos.x - fx * dist,
+        height,
+        p.pos.z - fz * dist
+      );
+      const ballBiasX = THREE.MathUtils.lerp(p.pos.x + fx * 12, this.ballPos.x, 0.28);
+      const ballBiasZ = THREE.MathUtils.lerp(p.pos.z + fz * 12, this.ballPos.z, 0.28);
+      lookTarget = new THREE.Vector3(ballBiasX, 1.55, ballBiasZ);
+      this.camera.position.lerp(targetPos, Math.min(1, dt * 7.8));
+      this.camLookAt.lerp(lookTarget, Math.min(1, dt * 9.5));
+    }
+
+    // Clamp camera safely inside Blue Lock Facility AND never behind goal frames/nets!
+    const inGoalLane = Math.abs(this.camera.position.z) < PITCH.GOAL_WIDTH * 0.68;
+    const minX = inGoalLane ? -PITCH.HALF_L + 1.4 : -PITCH.HALF_L - 10.5;
+    const maxX = inGoalLane ? PITCH.HALF_L - 1.4 : PITCH.HALF_L + 10.5;
+    this.camera.position.x = THREE.MathUtils.clamp(this.camera.position.x, minX, maxX);
+    this.camera.position.z = THREE.MathUtils.clamp(this.camera.position.z, -PITCH.HALF_W - 10.5, PITCH.HALF_W + 10.5);
+    this.camera.position.y = Math.max(0.8, this.camera.position.y);
+
+    if (this.cameraShake > 0.01) {
+      this.camera.position.x += (Math.random() - 0.5) * this.cameraShake * 0.55;
+      this.camera.position.y += (Math.random() - 0.5) * this.cameraShake * 0.38;
+      this.cameraShake *= Math.pow(0.05, dt);
+    }
+
     this.camera.lookAt(this.camLookAt);
   }
 
@@ -1064,6 +1203,23 @@ export class EgoXIGame {
       this.bloomPass.setSize(Math.floor(w * 0.75), Math.floor(h * 0.75));
     });
 
+    // Smooth mouse-drag camera orbit during active play
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.state !== 'playing') return;
+      if (e.pointerType === 'touch' && e.clientX < window.innerWidth * 0.36 && e.clientY > window.innerHeight * 0.45) return;
+      this.camDrag = { active: true, lastX: e.clientX, id: e.pointerId };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!this.camDrag.active || e.pointerId !== this.camDrag.id || this.state !== 'playing') return;
+      const dx = e.clientX - this.camDrag.lastX;
+      this.camDrag.lastX = e.clientX;
+      this.camYaw += dx * 0.0055;
+      this.camUserTimer = 1.6;
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (e.pointerId === this.camDrag.id) this.camDrag.active = false;
+    });
+
     window.addEventListener('keydown', (e) => {
       sound.unlock();
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
@@ -1076,6 +1232,8 @@ export class EgoXIGame {
         this.togglePause();
       } else if (e.code === 'KeyM') {
         this.toggleMetaVision();
+      } else if (e.code === 'KeyC') {
+        this.cycleCameraMode();
       } else if (this.state === 'playing') {
         if (e.code === 'Space') {
           this.isCharging = true;
