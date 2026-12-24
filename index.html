@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#020617" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta
+      name="description"
+      content="EGO XI — High-octane 3D anime soccer showdown with Unreal Bloom VFX, dynamic camera cutscenes, and signature striker skills."
+    />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32,3 58,18 58,46 32,61 6,46 6,18' fill='%23030a1c' stroke='%2300e5ff' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%2300e5ff' opacity='0.9'/%3E%3Cpolygon points='32,20 42,26 42,38 32,44 22,38 22,26' fill='%23030a1c'/%3E%3C/svg%3E" />
+    <link rel="apple-touch-icon" href="./assets/app_icon.png" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Teko:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>EGO XI — 3D Anime Striker Arena</title>
+  </head>
+  <body>
+    <div id="game-root">
+      <canvas id="game-canvas" aria-label="EGO XI 3D Soccer Arena"></canvas>
+
+      <!-- Dramatic Anime Vignette + Speedlines Overlay -->
+      <div id="fx-vignette" class="fx-layer"></div>
+      <div id="fx-speedlines" class="fx-layer"></div>
+      <div id="fx-flash" class="fx-layer"></div>
+      <div id="fx-metavision" class="fx-layer"></div>
+
+      <!-- Loading Screen -->
+      <div id="loading-screen" class="screen active">
+        <div class="loading-inner">
+          <img src="./assets/app_icon.png" alt="EGO XI emblem" class="loading-icon" />
+          <div class="loading-title">EGO<span>XI</span></div>
+          <div class="loading-bar-wrap"><div id="loading-bar-fill"></div></div>
+          <div id="loading-status">INITIALIZING ARENA...</div>
+        </div>
+      </div>
+
+      <!-- Title & Striker Selection Screen -->
+      <section id="title-screen" class="screen">
+        <div class="title-hero-overlay"></div>
+        <div class="title-grid">
+          <div class="title-left">
+            <div class="eyebrow">NEO STRIKER ARENA</div>
+            <h1 class="game-logo">
+              <span class="logo-ego">EGO</span>
+              <span class="logo-xi">XI</span>
+            </h1>
+            <p class="logo-tagline">DEVOUR THE PITCH. CLAIM THE GOAL.</p>
+
+            <div class="mode-row" role="group" aria-label="Match Mode">
+              <button class="mode-btn active" data-mode="quick" id="mode-quick">2:00 MATCH</button>
+              <button class="mode-btn" data-mode="blitz" id="mode-blitz">1:00 BLITZ</button>
+              <button class="mode-btn" data-mode="practice" id="mode-practice">FREE DRILL</button>
+            </div>
+
+            <div class="cta-row">
+              <button id="btn-kickoff" class="btn-primary-kick">
+                <span class="btn-skew-bg"></span>
+                <span class="btn-label">KICK OFF</span>
+              </button>
+              <button id="btn-title-demo" class="btn-secondary-skew" title="Watch or skip intro camera">
+                <span>CINEMATIC</span>
+              </button>
+            </div>
+
+            <div class="controls-legend">
+              <span><b>WASD</b> Move</span>
+              <span><b>SHIFT</b> Sprint</span>
+              <span><b>SPACE</b> Shoot</span>
+              <span><b>E</b> Pass</span>
+              <span><b>Q</b> Tackle/Switch</span>
+              <span><b>F</b> EGO Skill</span>
+              <span><b>M</b> Meta Vision</span>
+            </div>
+          </div>
+
+          <div class="title-right">
+            <div class="select-header">
+              <span>SELECT ACE STRIKER</span>
+              <span id="selected-weapon" class="weapon-pill">DIRECT SHOT</span>
+            </div>
+            <div id="striker-cards" class="striker-cards"></div>
+            <div id="striker-stats" class="striker-stats">
+              <div class="stat-row">
+                <span>PAC</span>
+                <div class="stat-track"><div id="stat-pac" class="stat-fill"></div></div>
+                <b id="val-pac">92</b>
+              </div>
+              <div class="stat-row">
+                <span>SHO</span>
+                <div class="stat-track"><div id="stat-sho" class="stat-fill"></div></div>
+                <b id="val-sho">95</b>
+              </div>
+              <div class="stat-row">
+                <span>DRI</span>
+                <div class="stat-track"><div id="stat-dri" class="stat-fill"></div></div>
+                <b id="val-dri">89</b>
+              </div>
+              <div class="stat-row">
+                <span>CUR</span>
+                <div class="stat-track"><div id="stat-cur" class="stat-fill"></div></div>
+                <b id="val-cur">88</b>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- In-Game Minimal Broadcast HUD -->
+      <div id="hud" class="hud-hidden">
+        <!-- Top Bar -->
+        <div class="hud-top">
+          <div class="scoreboard">
+            <div class="team-tag team-blue">
+              <span class="team-stripe"></span>
+              <span class="team-code">BLU</span>
+              <span id="score-blue" class="team-score">0</span>
+            </div>
+            <div class="match-clock-box">
+              <span id="match-clock">02:00</span>
+              <span id="match-badge">1ST</span>
+            </div>
+            <div class="team-tag team-rival">
+              <span id="score-rival" class="team-score">0</span>
+              <span class="team-code">NEO</span>
+              <span class="team-stripe"></span>
+            </div>
+          </div>
+
+          <div class="hud-actions">
+            <button id="btn-metavision" class="hud-icon-btn" title="Meta Vision (M)" aria-label="Toggle Meta Vision">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            </button>
+            <button id="btn-mute" class="hud-icon-btn" title="Toggle Audio" aria-label="Toggle Audio">
+              <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                <path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14" />
+              </svg>
+              <svg id="icon-sound-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" style="display:none">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                <path d="M23 9l-6 6M17 9l6 6" />
+              </svg>
+            </button>
+            <button id="btn-pause" class="hud-icon-btn" title="Pause (Esc)" aria-label="Pause Game">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                <rect x="6" y="4" width="4" height="16" rx="1" />
+                <rect x="14" y="4" width="4" height="16" rx="1" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Dynamic Event Banner (Steal, Kickoff, Counter, Shot Warning) -->
+        <div id="event-toast" aria-live="polite"></div>
+
+        <!-- Bottom HUD Strip -->
+        <div class="hud-bottom">
+          <canvas id="minimap" width="172" height="104" aria-label="Pitch Radar"></canvas>
+
+          <div class="player-plate">
+            <div class="plate-portrait-wrap">
+              <img id="hud-portrait" src="./assets/isagi_cutin.jpg" alt="Active striker" />
+            </div>
+            <div class="plate-info">
+              <div class="plate-name-row">
+                <span id="hud-player-num">#11</span>
+                <span id="hud-player-name">ISAGI</span>
+                <span id="hud-state-tag">READY</span>
+              </div>
+              <div class="ego-bar-wrap">
+                <span class="ego-label">EGO</span>
+                <div class="ego-bar-bg">
+                  <div id="ego-bar-fill"></div>
+                </div>
+                <span id="ego-pct">65%</span>
+              </div>
+              <div class="power-bar-wrap">
+                <span class="ego-label">PWR</span>
+                <div class="power-bar-bg">
+                  <div id="power-bar-fill"></div>
+                </div>
+                <span class="stamina-mini"><span id="stamina-bar-fill"></span></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="hud-key-hint">
+            <span id="hint-ego" class="hint-chip"><b>F</b> EGO</span>
+            <span class="hint-chip"><b>SPACE</b> SHOOT</span>
+            <span class="hint-chip"><b>E</b> PASS</span>
+            <span class="hint-chip"><b>Q</b> TACKLE</span>
+          </div>
+        </div>
+
+        <!-- Touch Controls (Mobile Landscape / Touch Devices) -->
+        <div id="touch-controls">
+          <div id="joystick-zone">
+            <div id="joystick-base">
+              <div id="joystick-knob"></div>
+            </div>
+          </div>
+          <div id="touch-buttons">
+            <button id="touch-ego" class="t-btn t-ego" aria-label="EGO Skill">
+              <span>EGO</span>
+            </button>
+            <button id="touch-sprint" class="t-btn t-sprint" aria-label="Sprint">
+              <span>DASH</span>
+            </button>
+            <button id="touch-switch" class="t-btn t-switch" aria-label="Tackle or Switch">
+              <span id="touch-switch-label">TCKL</span>
+            </button>
+            <button id="touch-pass" class="t-btn t-pass" aria-label="Pass">
+              <span>PASS</span>
+            </button>
+            <button id="touch-shoot" class="t-btn t-shoot" aria-label="Shoot">
+              <span>SHOT</span>
+              <svg class="t-charge-ring" viewBox="0 0 80 80">
+                <circle cx="40" cy="40" r="36" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Anime Cutscene Slash Overlay -->
+      <div id="cutin-overlay" aria-hidden="true">
+        <div class="cutin-backdrop"></div>
+        <div class="cutin-slash-panel">
+          <img id="cutin-img" src="./assets/isagi_cutin.jpg" alt="" />
+          <div class="cutin-speed-overlay"></div>
+        </div>
+        <div class="cutin-text-block">
+          <div id="cutin-sub">AWAKENING</div>
+          <div id="cutin-main">DIRECT SHOT</div>
+          <div id="cutin-player">ISAGI YOICHI // #11</div>
+        </div>
+        <div class="cutin-bar cutin-bar-top"></div>
+        <div class="cutin-bar cutin-bar-bottom"></div>
+      </div>
+
+      <!-- Goal Impact Overlay -->
+      <div id="goal-overlay" aria-hidden="true">
+        <img id="goal-bg-img" src="./assets/goal_cutin.jpg" alt="" />
+        <div class="goal-tint"></div>
+        <div class="goal-center">
+          <div id="goal-team-label">BLUE XI</div>
+          <div class="goal-big-word">GOAL!</div>
+          <div id="goal-scorer-line">ISAGI #11 — DIRECT SHOT</div>
+        </div>
+      </div>
+
+      <!-- Pause Menu -->
+      <div id="pause-screen" class="modal-screen">
+        <div class="modal-card">
+          <div class="eyebrow">MATCH PAUSED</div>
+          <h2 class="modal-title">EGO XI</h2>
+          <div class="modal-actions">
+            <button id="btn-resume" class="btn-primary-kick small"><span class="btn-skew-bg"></span><span class="btn-label">RESUME</span></button>
+            <button id="btn-restart" class="btn-secondary-skew"><span>RESTART</span></button>
+            <button id="btn-quit" class="btn-secondary-skew"><span>MENU</span></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Full Time Results Screen -->
+      <div id="results-screen" class="modal-screen">
+        <div class="modal-card results-card">
+          <div class="results-left">
+            <div id="result-rank" class="rank-badge">S+</div>
+            <div id="result-verdict" class="verdict-text">VICTORY</div>
+            <div class="final-score-line">
+              <span class="f-team blue">BLU</span>
+              <span id="final-score-blue">0</span>
+              <span class="f-sep">:</span>
+              <span id="final-score-rival">0</span>
+              <span class="f-team rival">NEO</span>
+            </div>
+            <div class="result-stats-grid">
+              <div><small>SHOTS</small><b id="res-shots">0</b></div>
+              <div><small>EGO GOALS</small><b id="res-egos">0</b></div>
+              <div><small>STEALS</small><b id="res-steals">0</b></div>
+              <div><small>POSSESSION</small><b id="res-poss">50%</b></div>
+            </div>
+            <div class="modal-actions row">
+              <button id="btn-rematch" class="btn-primary-kick small"><span class="btn-skew-bg"></span><span class="btn-label">REMATCH</span></button>
+              <button id="btn-menu" class="btn-secondary-skew"><span>STRIKERS</span></button>
+            </div>
+          </div>
+          <div class="results-right">
+            <img id="result-portrait" src="./assets/isagi_cutin.jpg" alt="MVP portrait" />
+            <div class="mvp-label">
+              <small>MATCH ACE</small>
+              <b id="result-mvp">ISAGI #11</b>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
