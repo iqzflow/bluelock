@@ -16,10 +16,15 @@ export class VFXSystem {
     this.shards = [];
     this.sparks = [];
     this.rings = [];
+    this.slashes = [];
     this.lightningBolts = [];
 
+    // Curved 3D Anime Kick-Arc Slash geometry (sweeping crescent blade!)
+    this.slashGeo = new THREE.RingGeometry(1.15, 2.05, 22, 1, -Math.PI * 0.42, Math.PI * 0.88);
+    this.slashGeo.rotateX(-Math.PI * 0.34);
+
     // Smooth Continuous Tapered Energy Ribbon Trail behind the ball!
-    this.trailLen = 22;
+    this.trailLen = 24;
     this.trailHistory = [];
     const positions = new Float32Array(this.trailLen * 2 * 3);
     const uvs = new Float32Array(this.trailLen * 2 * 2);
@@ -54,9 +59,9 @@ export class VFXSystem {
         uniform float uOpacity;
         varying vec2 vUv;
         void main() {
-          float along = pow(1.0 - vUv.x, 1.55);
+          float along = pow(1.0 - vUv.x, 1.45);
           float across = sin(vUv.y * 3.14159);
-          float core = pow(across, 3.0) * (1.0 - vUv.x) * 0.6;
+          float core = pow(across, 3.0) * (1.0 - vUv.x) * 0.68;
           vec3 col = mix(uColor, vec3(1.0), core);
           gl_FragColor = vec4(col, along * across * uOpacity);
         }
@@ -116,6 +121,57 @@ export class VFXSystem {
     this.group.add(this.aimArrow);
   }
 
+  spawnKickSlash(origin, facingDir, color = 0x00e5ff, scale = 1.0) {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.94,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(this.slashGeo, mat);
+    mesh.position.set(origin.x, 0.95, origin.z);
+    const yaw = Math.atan2(facingDir.x, facingDir.z);
+    mesh.rotation.y = yaw - Math.PI * 0.5;
+    mesh.scale.setScalar(0.58 * scale);
+    this.group.add(mesh);
+
+    // Inner razor white core slash
+    const core = new THREE.Mesh(
+      this.slashGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    core.scale.set(0.92, 0.65, 0.92);
+    mesh.add(core);
+
+    this.slashes.push({ mesh, coreMat: core.material, life: 0.28, maxLife: 0.28, baseScale: 0.58 * scale, spin: 3.8 });
+
+    // Ground Turf Shockwave Ring directly beneath cleat!
+    const gRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.38, 0.72, 28),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    gRing.rotation.x = -Math.PI / 2;
+    gRing.position.set(origin.x, 0.08, origin.z);
+    this.group.add(gRing);
+    this.rings.push({ mesh: gRing, life: 0.42, maxLife: 0.42, maxScale: 3.6 * scale });
+  }
+
   spawnPuzzleBurst(origin, count = 16, color = 0x00e5ff, speed = 8.0, rise = 3.8) {
     for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshBasicMaterial({
@@ -169,7 +225,7 @@ export class VFXSystem {
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -205,7 +261,7 @@ export class VFXSystem {
   }
 
   updateTrail(ballPos, ballSpeed, color = 0x00e5ff, superActive = false) {
-    const active = ballSpeed > 11 || superActive;
+    const active = ballSpeed > 9.5 || superActive;
     if (active) {
       this.trailHistory.unshift(ballPos.clone());
       if (this.trailHistory.length > this.trailLen) this.trailHistory.pop();
@@ -219,10 +275,10 @@ export class VFXSystem {
     }
 
     this.ribbonMat.uniforms.uColor.value.setHex(color);
-    this.ribbonMat.uniforms.uOpacity.value = superActive ? 0.88 : 0.48;
+    this.ribbonMat.uniforms.uOpacity.value = superActive ? 0.92 : 0.52;
 
     const arr = this.ribbonMesh.geometry.attributes.position.array;
-    const baseHalfW = superActive ? 0.52 : 0.28;
+    const baseHalfW = superActive ? 0.56 : 0.3;
     const up = new THREE.Vector3(0, 1, 0);
     const side = new THREE.Vector3();
     const dir = new THREE.Vector3();
@@ -273,13 +329,31 @@ export class VFXSystem {
     this.shotArc.geometry.attributes.position.needsUpdate = true;
 
     this.aimArrow.material.color.setHex(color);
-    this.aimArrow.material.opacity = 0.3;
+    this.aimArrow.material.opacity = 0.34;
     this.aimArrow.position.set(origin.x + d.x * 2.2, 0.08, origin.z + d.z * 2.2);
     this.aimArrow.rotation.z = -Math.atan2(d.x, d.z);
     this.aimArrow.scale.set(0.8 + power * 0.5, 0.8 + power * 0.8, 1);
   }
 
   update(dt) {
+    // Animate sweeping anime kick slashes!
+    for (let i = this.slashes.length - 1; i >= 0; i--) {
+      const sl = this.slashes[i];
+      sl.life -= dt;
+      if (sl.life <= 0) {
+        this.group.remove(sl.mesh);
+        sl.mesh.material.dispose();
+        sl.coreMat.dispose();
+        this.slashes.splice(i, 1);
+        continue;
+      }
+      const p = 1 - sl.life / sl.maxLife;
+      sl.mesh.rotation.y += sl.spin * dt;
+      sl.mesh.scale.setScalar(sl.baseScale * (1 + p * 0.92));
+      sl.mesh.material.opacity = (1 - p) * 0.94;
+      sl.coreMat.opacity = (1 - p) * 0.85;
+    }
+
     for (let i = this.shards.length - 1; i >= 0; i--) {
       const s = this.shards[i];
       s.life -= dt;

@@ -675,6 +675,21 @@ html, body {
   box-shadow: 0 0 16px rgba(0, 229, 255, 0.35);
 }
 
+.hud-cam-btn {
+  width: auto;
+  min-width: 52px;
+  padding: 0 10px;
+  border-color: rgba(0, 229, 255, 0.55);
+  color: #e6fbff;
+  font-family: var(--font-display);
+  font-size: 20px;
+  letter-spacing: 0.08em;
+}
+
+.hud-cam-btn span {
+  transform: skewX(12deg);
+}
+
 #event-toast {
   position: absolute;
   top: 66px;

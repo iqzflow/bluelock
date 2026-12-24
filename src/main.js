@@ -41,7 +41,8 @@ async function boot() {
   const bar = document.getElementById('loading-bar-fill');
   const status = document.getElementById('loading-status');
   const assets = [
-    './assets/stadium_skybox.jpg',
+    './assets/bluelock_wall.jpg',
+    './assets/jumbotron_screen.jpg',
     './assets/pitch_turf.jpg',
     './assets/crowd_banner.jpg',
     './assets/ball_texture.jpg',
@@ -87,6 +88,7 @@ async function boot() {
     game.vfx.spawnPuzzleBurst(burstPos, 26, game.selectedStriker.accentHex, 10, 5);
   });
 
+  document.getElementById('btn-camera')?.addEventListener('click', () => game.cycleCameraMode());
   document.getElementById('btn-metavision')?.addEventListener('click', () => game.toggleMetaVision());
   document.getElementById('btn-pause')?.addEventListener('click', () => game.togglePause());
   document.getElementById('btn-resume')?.addEventListener('click', () => game.togglePause());
