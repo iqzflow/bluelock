@@ -1,0 +1,22 @@
+{
+  "name": "EGO XI",
+  "short_name": "EGO XI",
+  "description": "High-octane 3D anime soccer arena with Unreal Bloom VFX and signature striker cutscenes.",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#020617",
+  "theme_color": "#00e5ff",
+  "start_url": "./",
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./assets/app_icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

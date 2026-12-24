@@ -1,0 +1,82 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build EGO XI (Fullscreen Landscape APK)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 34 SDK components
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web bundle (Vite + Three.js)
+        run: npm run build
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Stage APK artifact
+        run: |
+          mkdir -p artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/EGO-XI.apk
+          ls -lh artifacts/EGO-XI.apk
+
+      - name: Upload EGO-XI.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EGO-XI-APK
+          path: artifacts/EGO-XI.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: EGO XI ${{ github.ref_name }}
+          body: |
+            ## EGO XI — Blue Lock Inspired 3D Striker Arena (Android APK)
+            - **Orientation:** Fullscreen Sticky Immersive Landscape
+            - **Engine:** Three.js + Unreal Bloom Post-Processing + Custom GLSL VFX Shaders
+            - **Assets:** High-resolution anime art assets generated with Nano Banana
+            - **Install:** Download `EGO-XI.apk` below and open it on your Android device (enable *Install unknown apps* if prompted).
+          files: artifacts/EGO-XI.apk
